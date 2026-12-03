@@ -1,0 +1,4 @@
+__pycache__/
+*.py[cod]
+AgentTeam/配置/配置.yaml
+AgentTeam/数据/内容出海/
