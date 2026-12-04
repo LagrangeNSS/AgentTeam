@@ -362,6 +362,21 @@ def _get_pref(key: str, default: str = "") -> str:
     return default
 
 
+def _ds_bot_root() -> Path:
+    """DS-Bot 仓库根。壳进程可以用 WDA_SHELL_DIR 指到别的检出。"""
+    override = os.environ.get("WDA_SHELL_DIR", "").strip()
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parents[3] / "DS-Bot"
+
+
+def _shell_file(kind: str) -> Path | None:
+    root = _ds_bot_root()
+    path = (root / "app" / "ui" / "kernel-shell.html" if kind == "html"
+            else root / "ds-bot" / "src" / "client" / "agentteam-bridge.js")
+    return path if path.is_file() else None
+
+
 class LocalWSAdapter(MessageAdapter):
     name = "local"
 
@@ -430,12 +445,34 @@ class LocalWSAdapter(MessageAdapter):
 
         @app.get("/")
         async def index(query: dict) -> Response:
+            if os.environ.get("WDA_SHELL") == "ds-bot":
+                dist = os.environ.get("WDA_SHELL_DIST", "").strip()
+                page = Path(dist) / "index.html" if dist else None
+                if page is not None and page.is_file():
+                    return Response.file(page, content_type="text/html; charset=utf-8")
+                fallback = _shell_file("html")
+                if fallback is not None:
+                    return Response.file(fallback, content_type="text/html; charset=utf-8")
             html = WEB_DIR / "index.html"
             if not html.exists():
                 return Response.html(
                     "<h1>控制台页面缺失</h1><p>wda/web/index.html 不存在。</p>", status=500
                 )
             return Response.file(html, content_type="text/html; charset=utf-8")
+
+        @app.get("/console")
+        async def legacy_index(query: dict) -> Response:
+            html = WEB_DIR / "index.html"
+            if not html.exists():
+                return Response.error(404, "原来的控制台页面不在")
+            return Response.file(html, content_type="text/html; charset=utf-8")
+
+        @app.get("/shell/agentteam-bridge.js")
+        async def shell_bridge(query: dict) -> Response:
+            script = _shell_file("js")
+            if script is None:
+                return Response.error(404, "DS Bot 数据层脚本不在")
+            return Response.file(script, content_type="text/javascript; charset=utf-8")
 
         # ---------------------------------------------------- 头像
 
@@ -538,6 +575,7 @@ class LocalWSAdapter(MessageAdapter):
                     "shared": st.shared,
                     "references": len(st.references),
                     "tasks": len(st.task_ids),
+                    "employee_id": st.employee_id,
                 })
             return Response.json({
                 "ok": True,
@@ -4019,6 +4057,128 @@ class LocalWSAdapter(MessageAdapter):
                 return Response.error(404, "文件不存在")
             mime = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
             return Response.file(p, content_type=mime, download_name=p.name)
+
+        # ---------------------------------------------------- 群聊
+        #
+        # 房间只存消息。带 @ 的话仍交给主管那条链路派活、审阅，
+        # 回复随后从会话历史吸回房间。
+
+        @app.get("/api/groups")
+        async def get_groups(query: dict) -> Response:
+            from ..groups import list_rooms
+
+            try:
+                items = await asyncio.to_thread(list_rooms)
+            except OSError as exc:
+                return Response.error(500, f"群聊列表读不了：{exc}")
+            return Response.json({"ok": True, "items": items})
+
+        @app.get("/api/groups/detail")
+        async def get_group_detail(query: dict) -> Response:
+            from ..groups import absorb_replies, get_room
+            from ..session import get_sessions
+
+            room_id = _first(query, "id", "")
+            room = await asyncio.to_thread(get_room, room_id)
+            if room is None:
+                return Response.error(404, "没有这个群聊")
+            key = str(room.get("session_key") or "")
+            if key:
+                state = get_sessions().find(key)
+                if state is not None:
+                    room = await asyncio.to_thread(absorb_replies, room_id, list(state.history))
+            return Response.json({"ok": True, "room": room})
+
+        @app.post("/api/groups/create")
+        async def post_group_create(query: dict, body: dict) -> Response:
+            from ..groups import create_room
+
+            payload = body or {}
+            members = payload.get("members") if isinstance(payload.get("members"), list) else []
+            try:
+                room = await asyncio.to_thread(create_room, str(payload.get("name") or ""), [str(item) for item in members])
+            except OSError as exc:
+                return Response.error(500, f"建不了群聊：{exc}")
+            return Response.json({"ok": True, "room": room})
+
+        @app.post("/api/groups/update")
+        async def post_group_update(query: dict, body: dict) -> Response:
+            from ..groups import update_room
+
+            payload = body or {}
+            name = payload.get("name") if "name" in payload else None
+            members = payload.get("members") if isinstance(payload.get("members"), list) else None
+            try:
+                room = await asyncio.to_thread(
+                    update_room, str(payload.get("id") or ""),
+                    name=None if name is None else str(name),
+                    members=None if members is None else [str(item) for item in members],
+                )
+            except OSError as exc:
+                return Response.error(500, f"群资料没保存：{exc}")
+            if room is None:
+                return Response.error(404, "没有这个群聊")
+            return Response.json({"ok": True, "room": room})
+
+        @app.post("/api/groups/delete")
+        async def post_group_delete(query: dict, body: dict) -> Response:
+            from ..groups import delete_room
+
+            done = await asyncio.to_thread(delete_room, str((body or {}).get("id") or ""))
+            if not done:
+                return Response.error(404, "没有这个群聊")
+            return Response.json({"ok": True})
+
+        @app.post("/api/groups/message")
+        async def post_group_message(query: dict, body: dict) -> Response:
+            from ..device_skills import employee_snapshot
+            from ..groups import add_message, bind_session, mentioned
+            from ..identity import effective_uid
+            from ..session import get_sessions
+
+            payload = body or {}
+            room_id = str(payload.get("id") or "")
+            text = str(payload.get("text") or "").strip()
+            who = str(payload.get("who") or "你").strip()[:80] or "你"
+            if not text:
+                return Response.error(400, "消息是空的")
+            room = await asyncio.to_thread(add_message, room_id, role="user", who=who, text=text)
+            if room is None:
+                return Response.error(404, "没有这个群聊")
+            snap = await asyncio.to_thread(employee_snapshot)
+            people = [item for item in (snap.get("items") or []) if item.get("enabled")]
+            picked = mentioned(text, people)
+            named_chief = any(token in text for token in ("@Chief", "@chief", "@主管"))
+            if not picked and not named_chief:
+                return Response.json({"ok": True, "room": room, "dispatched": False})
+            if adapter._agent_ref is None:
+                return Response.error(503, "Agent 还没起来")
+            uid = _sender_uid(payload.get("uid") or _first(query, "uid"))
+            owner = effective_uid(uid)
+            key = str(room.get("session_key") or "")
+            if not key or get_sessions().find(key) is None:
+                created = get_sessions().create(owner, title=str(room.get("name") or "群聊"))
+                key = created.key
+                room = await asyncio.to_thread(bind_session, room_id, key)
+            names = "、".join(str(item.get("name") or item.get("id")) for item in picked)
+            if picked:
+                prompt = (
+                    f"这是群聊「{room.get('name')}」里的一条消息。"
+                    f"用户点名了这些岗位：{names}。"
+                    "请用 domain.dispatch 派给这些岗位，审阅通过后，把可以贴回群里的结果写成回复。\n"
+                    f"用户原话：{text}"
+                )
+            else:
+                prompt = f"群聊「{room.get('name')}」里用户对主管说：{text}"
+            turn = f"grp-{uuid.uuid4().hex[:10]}"
+            await bus.publish_inbound(InboundMessage(
+                channel=adapter.name, sender=uid, sender_name="DS Bot",
+                text=prompt, session_id=key, id=turn,
+                raw={"via": "group", "room_id": room_id},
+            ))
+            # 不在房间里写「已交给主管」。主管回复进这条会话后，
+            # 详情接口会把助手消息吸回房间；离线回复也走同一条路。
+            return Response.json({"ok": True, "room": room, "dispatched": True, "turn_id": turn, "session_key": key})
 
         # ---------------------------------------------------- WebSocket
 

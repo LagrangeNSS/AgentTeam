@@ -233,7 +233,7 @@ def _serve_web_static(path: str) -> Response | None:
         return Response.error(403, "不许访问这个路径")
 
     if not 目标.is_file():
-        return None
+        return _serve_shell_dist(path)
 
     后缀 = 目标.suffix.lower()
     类型 = mimetypes.guess_type(目标.name)[0] or ""
@@ -255,6 +255,44 @@ def _serve_web_static(path: str) -> Response | None:
         类型 = "application/octet-stream"
 
     return Response.file(目标, content_type=类型, close_conn=True)
+
+
+def _shell_dist_root() -> Path | None:
+    """原版 DS Bot 前端的构建目录。没有构建结果时不接管静态文件。"""
+    raw = os.environ.get("WDA_SHELL_DIST", "").strip()
+    if not raw:
+        return None
+    root = Path(raw)
+    try:
+        root = root.resolve()
+    except OSError:
+        return None
+    return root if root.is_dir() else None
+
+
+def _serve_shell_dist(path: str) -> Response | None:
+    root = _shell_dist_root()
+    if root is None or not path or path == "/":
+        return None
+    try:
+        target = (root / path.lstrip("/")).resolve()
+        target.relative_to(root)
+    except (OSError, ValueError):
+        return None
+    if target.is_dir():
+        target = target / "index.html"
+    if not target.is_file():
+        return None
+    suffix = target.suffix.lower()
+    content_type = {
+        ".js": "text/javascript; charset=utf-8",
+        ".mjs": "text/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".html": "text/html; charset=utf-8",
+        ".json": "application/json; charset=utf-8",
+        ".svg": "image/svg+xml",
+    }.get(suffix) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+    return Response.file(target, content_type=content_type, close_conn=True)
 
 
 # ================================================================== WebSocket
