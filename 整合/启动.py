@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""整合后的入口：AgentTeam 内核 + DS-Bot 界面。
+"""Integrated entry point: AgentTeam kernel plus the DS-Bot interface.
 
     python 启动.py
 """
@@ -20,10 +20,10 @@ LAUNCH = KERNEL / "启动.py"
 
 def main() -> int:
     if not LAUNCH.is_file():
-        print(f"找不到内核：{LAUNCH}")
+        print(f"Kernel launcher not found: {LAUNCH}")
         return 1
     if not UI.is_file():
-        print(f"找不到界面：{UI}")
+        print(f"Interface build not found: {UI}")
         return 1
     env = os.environ.copy()
     env["WDA_BOOTSTRAPPED"] = "1"
