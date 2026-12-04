@@ -2,3 +2,5 @@ __pycache__/
 *.py[cod]
 AgentTeam/配置/配置.yaml
 AgentTeam/数据/内容出海/
+# 单独检出的 DS-Bot 界面，含自己的 .git 和构建依赖，不进这个仓库。
+DS-Bot/

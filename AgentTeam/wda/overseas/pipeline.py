@@ -13,6 +13,7 @@ from .adapt import adapt
 from .localize import localize
 from .markets import MARKETS
 from .review import review_local, review_source
+from .staff import PLATFORM_TASK, ensure_registered, owner, person, summarize
 from .volcengine import VolcengineRenderer
 
 CONTAINERS = ("image", "video")
@@ -86,6 +87,7 @@ class Pipeline:
             "hits": [],
             "cuts": {},
             "brief": "",
+            "owners": {"source_review": owner("source_review")},
         }
         reviewed = review_source(source, bans, model=model)
         piece["hits"] = [hit.as_dict() for hit in reviewed.hits]
@@ -114,6 +116,10 @@ class Pipeline:
                 for container in CONTAINERS:
                     cut = _blank_cut(market, container)
                     cut["state"] = "已冻结"
+                    cut["owners"] = {
+                        "localize": owner("localize"),
+                        "local_review": owner("local_review"),
+                    }
                     cut["hits"] = [hit.as_dict() for hit in local.hits]
                     cut["suggestions"] = suggestions
                     piece["cuts"][_key(market, container)] = cut
@@ -129,6 +135,12 @@ class Pipeline:
                 cut["cards"] = adapted["cards"]
                 cut["story"] = adapted["story"]
                 cut["hook"] = adapted["story"].get("hook") or adapted["cards"][0]["point"]
+                cut["owners"] = {
+                    "localize": owner("localize"),
+                    "local_review": owner("local_review"),
+                    "adapt": owner(container),
+                    "render": owner("render"),
+                }
                 cut["suggestions"] = suggestions + [
                     hit.as_dict() for hit in local.hits if hit.level == "建议改"
                 ]
@@ -224,6 +236,7 @@ class Pipeline:
         for delivery in cut["deliveries"]:
             if delivery["status"] == "此容器不发布":
                 continue
+            delivery["owner"] = owner(PLATFORM_TASK[delivery["platform"]])
             result = self.publishers[delivery["platform"]].publish(delivery["pack"])
             delivery["status"] = result["status"]
             delivery["error"] = result.get("error") or ""
@@ -267,11 +280,17 @@ class Pipeline:
             save_workflow({
                 "name": "内容出海",
                 "steps": [
-                    {"no": 1, "title": "源稿审核", "board": "source-review"},
-                    {"no": 2, "title": "本土化", "board": "localize"},
-                    {"no": 3, "title": "当地审核", "board": "local-review"},
-                    {"no": 4, "title": "改编与生成", "board": "render"},
-                    {"no": 5, "title": "确认后发布", "board": "publish"},
+                    {"no": 1, "title": "源稿审核", "board": "source-review", "employee": person("source_review")["name"]},
+                    {"no": 2, "title": "本土化", "board": "localize", "employee": person("localize")["name"]},
+                    {"no": 3, "title": "当地审核", "board": "local-review", "employee": person("local_review")["name"]},
+                    {"no": 4, "title": "图文改编", "board": "image", "employee": person("image")["name"]},
+                    {"no": 5, "title": "短视频改编", "board": "video", "employee": person("video")["name"]},
+                    {"no": 6, "title": "成片制作", "board": "render", "employee": person("render")["name"]},
+                    {"no": 7, "title": "YouTube 宣发", "board": "youtube", "employee": person("youtube")["name"]},
+                    {"no": 8, "title": "TikTok 宣发", "board": "tiktok", "employee": person("tiktok")["name"]},
+                    {"no": 9, "title": "Instagram 宣发", "board": "instagram", "employee": person("instagram")["name"]},
+                    {"no": 10, "title": "X 宣发", "board": "x", "employee": person("x")["name"]},
+                    {"no": 11, "title": "数据分析", "board": "analyst", "employee": person("analyst")["name"]},
                 ],
             })
         except Exception:
@@ -291,15 +310,10 @@ def maybe_handle_text(text: str, session_key: str, gate, employee_id: str = "") 
         first, rest = source.split("\n", 1)
         if first.startswith("出海") or first.startswith("这篇，出海"):
             source = rest.strip() or first
+    ensure_registered()
     pipeline = Pipeline(gate=gate)
     piece = pipeline.run(source)
-    lines = [f"原稿状态：{piece['state']}"]
-    if piece["error"]:
-        lines.append(piece["error"])
-    for cut in piece["cuts"].values():
-        lines.append(f"{cut['market']} {cut['container']}：{cut['state']}")
-        if cut["error"]:
-            lines.append(cut["error"])
+    lines = summarize(piece)
     for market in dict.fromkeys(cut["market"] for cut in piece["cuts"].values()):
         for container in CONTAINERS:
             cut = piece["cuts"].get(_key(market, container))
@@ -394,6 +408,7 @@ def _deliveries(market: str, container: str, text: str, card: dict, adapted: dic
             pack = {}
         note = "无单独封面" if platform == "youtube" and container == "video" and not pack.get("thumbnail_path") else ""
         rows.append({
+            "owner": owner(PLATFORM_TASK[platform]),
             "platform": platform,
             "market": market,
             "container": container,

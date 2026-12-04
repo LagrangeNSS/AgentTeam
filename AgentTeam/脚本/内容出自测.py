@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from wda.overseas.metrics import next_brief, snapshot_from_pull
+from wda.overseas.staff import ROSTER, summarize
 from wda.overseas.pipeline import PUBLISH_ACTION, Pipeline
 from wda.overseas.volcengine import RenderResult, VolcengineRenderer
 from wda.security import SecurityGate
@@ -197,6 +198,19 @@ def main() -> None:
         if "不会发布" not in brief:
             fail("下一篇草稿应标明不会发布")
         print("6 失败的拉数不造快照，草稿不发布")
+
+        image_owner = cut(mixed_piece, "en", "image")["owners"]["adapt"]["id"]
+        video_owner = cut(mixed_piece, "en", "video")["owners"]["adapt"]["id"]
+        platform_owners = {item["owner"]["id"] for item in cut(mixed_piece, "en", "video")["deliveries"]}
+        if image_owner == video_owner or len(platform_owners) != 4:
+            fail("图文、短视频和四个平台应交给不同员工")
+        if len({item["name"] for item in ROSTER.values()}) != len(ROSTER):
+            fail("出海岗位不能重名")
+        report = "\n".join(summarize(mixed_piece))
+        for name in ("源稿审核员", "本土化编辑", "当地审核员", "图文改编", "短视频改编", "YouTube 宣发", "数据分析"):
+            if name not in report:
+                fail(f"回复里没有 {name}")
+        print("7 不同任务分给不同员工")
 
     print("内容出海离线验收通过")
 
