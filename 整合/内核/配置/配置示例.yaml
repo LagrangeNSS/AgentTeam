@@ -273,8 +273,11 @@ overseas:
   asset_dir: 数据/内容出海
 
 volcengine:
+  # 北京地域已开通的 Seedream / Seedance 模型 ID 或各自的 ep- 接入点。
+  # 工作台按模态独立启用，未配置的一项留空。
   image_endpoint: ""
   video_endpoint: ""
+  # 这里只填变量名。默认变量为空时也会读取 ARK_API_KEY。
   api_key_env: VOLCENGINE_ARK_API_KEY
   video_timeout_sec: 900
 

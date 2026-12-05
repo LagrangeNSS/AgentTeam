@@ -12,6 +12,8 @@ DS Bot is an open-source project built on [DeepSeek Harness](https://github.com/
 
 Run `python 整合/启动.py` from the repository root to open the workbench in your browser. The launcher sets up the Python environment on first use. It loads the full React UI when `app/ui/dist/` exists, with a lightweight bundled interface for a fresh checkout. Both use the running AgentTeam kernel for MCP, knowledge search and plugins.
 
+The **图片与视频** sidebar panel generates images and videos through Volcengine Ark. Set the Seedream and Seedance model IDs in the kernel's `volcengine` configuration and provide the API key through the server environment. The supervisor chat also accepts generation prompts and video status queries. [Setup and usage](../内核/使用说明.md#用火山方舟生成图片和视频)
+
 The shared UI source comes from DS Bot v0.4.6 (commit `5af851bb634f97f6db3c12bc08d0bd68204ec292`). With Git and Node 24 installed, run the following commands from this directory. The first command fetches the pinned source into `ds-bot/`. Existing local copies are preserved.
 
 ```sh

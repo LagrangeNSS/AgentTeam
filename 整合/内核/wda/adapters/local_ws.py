@@ -52,7 +52,7 @@ from ..identity import is_unified
 from ..logging_setup import get_logger
 from ..space_files import publish_document, space_file
 from ..schemas import Attachment, InboundMessage, OutboundMessage
-from ..webapp import MiniApp, Response, ServerAuth, WS, WSDisconnect
+from ..webapp import MiniApp, Response, ServerAuth, WS, WSDisconnect, media_owner
 from .base import AdapterUnavailable, MessageAdapter
 
 log = get_logger("adapter.local_ws")
@@ -419,6 +419,9 @@ class LocalWSAdapter(MessageAdapter):
         host = "0.0.0.0" if cfg.allow_lan else cfg.host
 
         app = MiniApp(title="Agent Team · 控制台", server_token=self.cfg.web.token)
+        from ..media_api import register_media_routes
+
+        register_media_routes(app)
         bus = self.bus
         adapter = self
         update_token = uuid.uuid4().hex
@@ -532,7 +535,8 @@ class LocalWSAdapter(MessageAdapter):
             if not uid and not is_unified():
                 return Response.json({"ok": False, "error": {
                     "code": "bot/refused", "message": "缺少浏览器身份，请刷新页面。"}})
-            return await handle_bot_rpc(_sender_uid(uid), body, adapter._agent_ref, post_group_message, resolve_uploads)
+            return await handle_bot_rpc(_sender_uid(uid), body, adapter._agent_ref, post_group_message,
+                                        resolve_uploads, media_owner=_first(query, "__media_owner__"))
 
         @app.get("/api/sessions")
         async def get_sessions(query: dict) -> Response:
@@ -4338,6 +4342,7 @@ class LocalWSAdapter(MessageAdapter):
                             id=client_id or uuid.uuid4().hex[:12],
                             raw={
                                 "via": "ws",
+                                "media_owner": media_owner(ws.scope),
                                 "session_id": requested_session,
                                 "meta": raw.get("meta") if isinstance(raw.get("meta"), dict) else {},
                             },

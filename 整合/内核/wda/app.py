@@ -76,6 +76,11 @@ HELP_TEXT = """Agent Team
 陪你聊
   心情不好直接说，不用铺垫。
 
+火山方舟（网页主管私聊）
+  /生图 提示词              生成图片
+  /生视频 提示词            提交视频任务
+  /查视频 任务号            查询进度或查看成片
+
 任务
   新建任务 周五前交周报
   任务                     看清单
@@ -1514,6 +1519,14 @@ class Agent:
             return
 
         if text:
+            from .commands import media_command
+
+            media_reply = await media_command(msg, employee_id)
+            if media_reply is not None:
+                st.add_assistant(media_reply)
+                await self._reply(msg, media_reply)
+                return
+
             from .overseas.pipeline import maybe_handle_text
 
             overseas_reply = maybe_handle_text(
@@ -2211,6 +2224,7 @@ class Agent:
         session_id: str = "",
         turn_id: str = "",
         attachments: list[Attachment] | None = None,
+        media_owner: str = "",
     ) -> str:
         """把一条「用户消息」直接注入总线（不经过任何解析）。
 
@@ -2232,6 +2246,7 @@ class Agent:
             raw={
                 "via": "push",
                 "meta": {"employee_id": str(employee_id or "").strip()},
+                "media_owner": media_owner,
             },
         )
         if turn_id:

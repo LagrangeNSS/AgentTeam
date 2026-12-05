@@ -308,7 +308,16 @@ export function createTeam() {
     onLand: target => show(target),
     reportError: (error, where) => actions.reportError?.(error, where),
   })
-  const baseActions = teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites })
+  const callTeam = (endpoint, payload, signal) => {
+    if (endpoint === 'send' && nativeKernel()) {
+      // A replay of this HTTP body must not create a second paid media job.
+      const words = crypto.getRandomValues(new Uint32Array(4))
+      const requestId = Array.from(words, word => word.toString(16).padStart(8, '0')).join('')
+      return call(endpoint, { ...payload, requestId }, signal)
+    }
+    return call(endpoint, payload, signal)
+  }
+  const baseActions = teamActions({ call: callTeam, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites })
   const speechCall = (endpoint, payload, signal) => call(endpoint, payload, signal).then(
     value => ({ ok: true, value }),
     error => ({ ok: false, error: { code: error?.code ?? 'speech/error', message: error?.message ?? String(error) } }),

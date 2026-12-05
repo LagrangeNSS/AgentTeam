@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import re
 import time
+from hashlib import sha256
+from urllib.parse import urlencode
 
 from .context import compact, format_usage, measure, window_for
 from .identity import effective_uid
@@ -27,6 +29,55 @@ from .tasks import get_tasks
 from .textfmt import MISSING, human_size, kv_block, pad, table
 
 log = get_logger("commands")
+
+
+async def media_command(msg, employee_id: str) -> str | None:
+    """Run explicit Ark commands from the supervisor's browser conversation."""
+    raw = msg.raw or {}
+    if employee_id or msg.channel != "local" or raw.get("via") not in {"ws", "push"}:
+        return None
+    text = (msg.text or "").strip()
+    if not text.startswith(("/", "／")):
+        return None
+    words = text[1:].split(maxsplit=1)
+    if not words or words[0] not in {"生图", "生视频", "查视频"}:
+        return None
+    command = words[0]
+    if len(words) == 1:
+        return f"用法：/{command} " + ("任务号" if command == "查视频" else "提示词")
+    if msg.attachments:
+        return "火山方舟的聊天命令只接收文字。请移除附件，再发送提示词或视频任务号。"
+    owner = raw.get("media_owner")
+    if not owner:
+        return "请刷新 AgentTeam 页面后重新发送，以便关联当前浏览器的生成结果。"
+
+    from .media_api import MediaService
+
+    service = MediaService()
+    if command == "查视频":
+        task_id = words[1]
+        _, result = await service.video_task(owner, task_id)
+    else:
+        # The browser and the queue may redeliver one turn. Different sessions can reuse turn IDs.
+        request_id = sha256(f"{msg.session_key}\0{msg.id}".encode()).hexdigest()[:32]
+        kind = "image" if command == "生图" else "video"
+        _, result = await service.submit(kind, owner, request_id, words[1])
+        if result.get("status") == "unknown":
+            return f"{result['detail']}\n\n请求号：{request_id}"
+        task_id = result.get("task_id")
+    if not result.get("ok"):
+        return str(result.get("detail") or "火山方舟未能处理这条请求。")
+    if result.get("url"):
+        image = command == "生图"
+        query = urlencode({"request_id": request_id} if image else {"task_id": task_id})
+        label = "图片" if image else "视频"
+        return f"{label}已生成。[查看{label}](/api/media/result?{query})"
+    if task_id:
+        status = str(result.get("status") or "queued")
+        label = {"queued": "排队中", "running": "生成中"}.get(status, status)
+        return f"视频任务{label}。\n\n任务号：{task_id}\n\n查询进度：/查视频 {task_id}"
+    return str(result.get("detail") or "火山方舟正在处理这条请求。")
+
 
 #: 任务小节的别名，让「记下」能落到档案的正确位置
 _NOTE_SECTION = re.compile(

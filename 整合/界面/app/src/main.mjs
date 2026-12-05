@@ -38,7 +38,7 @@ import { installSocketTosGuard } from 'ds-bot/socket-tos-guard'
 import { CAPTION_HEIGHT, cssColor, frameOptions, framelessOn, keepVibrancy, materialOf, nativeThemeSource } from './window-frame.mjs'
 import { deferMaximizeOnShow, isAllowedWindowTitle, readWindowBounds, resolveRestoredBounds, watchWindowBounds, WINDOW_BOUNDS_FILE } from './window-bounds.mjs'
 import { pickPreferredLanguageTag } from './locale-match.mjs'
-import { subframeNavigationAllowed } from './frame-navigation.mjs'
+import { mediaResultRequest, resolveMediaResult, subframeNavigationAllowed } from './frame-navigation.mjs'
 import { zoomKey, zoomLevel } from './zoom-keys.mjs'
 import { matchForwardedShortcut } from './shortcut-match.mjs'
 import { detectInstalledApps, openInExternalApp, OpenInAppStore, withinRoot } from './open-in-app.mjs'
@@ -2124,10 +2124,25 @@ function createWindow() {
   contents.on('dom-ready', () => { void contents.insertCSS(fonts) })
   const card = readFileSync(join(here, 'page-card.css'), 'utf8')
   contents.on('dom-ready', () => { void contents.insertCSS(card) })
+  const openMediaResult = (url) => {
+    if (kernel !== 'agentteam') return false
+    const request = mediaResultRequest(url, origin)
+    if (!request) return false
+    if (contents.getURL().startsWith(`${origin}/`)) {
+      void resolveMediaResult(contents.session, request)
+        .then(target => { if (!win.isDestroyed()) return electronShell.openExternal(target) })
+        .catch(() => {
+          if (mainWindow === win && !win.isDestroyed()) {
+            void askInWindow({ message: tx('dialog.media.unavailable'), buttons: [{ label: tx('btn.ok'), primary: true }] })
+          }
+        })
+    }
+    return true
+  }
   contents.setWindowOpenHandler(({ url }) => {
     // DSH's sign-in opens a blank window during the click and sends it to the sign-in page later.
     if (url === 'about:blank') return { action: 'allow', overrideBrowserWindowOptions: { show: false, webPreferences: { sandbox: true, webviewTag: false } } }
-    openOutside(url)
+    if (!openMediaResult(url)) openOutside(url)
     return { action: 'deny' }
   })
   contents.on('did-create-window', (child) => {
@@ -2143,7 +2158,7 @@ function createWindow() {
     const away = (event, url) => {
       if (url === 'about:blank') return
       event.preventDefault()
-      openOutside(url)
+      if (!openMediaResult(url)) openOutside(url)
       destroyChild()
     }
     child.webContents.on('will-navigate', away)
@@ -2154,6 +2169,7 @@ function createWindow() {
     details.preventDefault()
   })
   contents.on('will-navigate', (event, url) => {
+    if (openMediaResult(url)) { event.preventDefault(); return }
     if (url.startsWith(`${origin}/`)) return
     event.preventDefault()
     openOutside(url)

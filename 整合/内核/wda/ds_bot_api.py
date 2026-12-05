@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 import time
 import uuid
 
@@ -81,7 +82,8 @@ def _revision(value: dict) -> int:
     return int.from_bytes(hashlib.blake2b(data, digest_size=6).digest(), "big")
 
 
-async def handle_bot_rpc(uid: str, request: dict, agent, post_group_message, resolve_uploads=None) -> Response:
+async def handle_bot_rpc(uid: str, request: dict, agent, post_group_message, resolve_uploads=None,
+                         *, media_owner: str = "") -> Response:
     from .ds_bot_rooms import ROOM_ENDPOINTS, ds_room, group_action
 
     endpoint = request.get("endpoint")
@@ -231,8 +233,12 @@ async def handle_bot_rpc(uid: str, request: dict, agent, post_group_message, res
             if attachments:
                 names = "、".join(item.name for item in attachments)
                 message = f"{message}\n附件：{names}".strip()
-            await agent.push_user(message, uid=uid, employee_id=row.employee_id,
-                                  session_id=row.key, attachments=attachments)
+            request_id = payload.get("requestId")
+            if request_id is not None and (not isinstance(request_id, str)
+                                           or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", request_id)):
+                return _failure("消息请求号无效", "bot/invalid")
+            await agent.push_user(message, uid=uid, employee_id=row.employee_id, session_id=row.key,
+                                  attachments=attachments, turn_id=request_id or "", media_owner=media_owner)
             value = True
         elif endpoint == "new-part":
             if not bot_id:

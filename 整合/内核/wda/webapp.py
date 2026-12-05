@@ -346,6 +346,22 @@ _AUTH_PUBLIC_PATHS = frozenset({
 })
 
 
+def media_owner(scope: dict) -> str:
+    """A browser-held capability; only its digest is used to index media jobs."""
+    for item in _header_map(scope).get("cookie", "").split(";"):
+        name, _, value = item.strip().partition("=")
+        if name == "agentteam_media" and len(value) == 64 and all(c in "0123456789abcdef" for c in value):
+            return hashlib.sha256(value.encode("ascii")).hexdigest()
+    return ""
+
+
+def _new_media_cookie(scope: dict) -> tuple[str, str]:
+    token = secrets.token_hex(32)
+    secure = scope.get("scheme") == "https" or _header_map(scope).get("x-forwarded-proto") == "https"
+    cookie = f"agentteam_media={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"
+    return "set-cookie", cookie + ("; Secure" if secure else "")
+
+
 class ServerAuth:
     def __init__(self, token: str) -> None:
         if len(token.strip()) < 32:
@@ -704,6 +720,15 @@ class MiniApp:
         client = scope.get("client") or ()
         query["__peer__"] = [str(client[0]) if client else ""]
 
+        if path.startswith("/api/media/") or path == "/api/bot":
+            owner = media_owner(scope)
+            query["__media_owner__"] = [owner]
+            if not owner and method == "POST" and path in ("/api/media/image", "/api/media/video"):
+                resp = Response.error(428, "请先建立浏览器身份，再使用原请求号提交。")
+                resp.headers.append(_new_media_cookie(scope))
+                await resp.send(send)
+                return
+
         if path == "/api/bot":
             # DS Bot's channel does not include the native console's browser UID.
             # This preference is separate from the authenticated server session.
@@ -785,6 +810,8 @@ class MiniApp:
         except Exception as exc:  # noqa: BLE001 - 单个接口出错别拖垮服务
             log.exception("处理接口 %s 出错", path)
             resp = Response.error(500, f"{type(exc).__name__}: {exc}"[:200])
+        if path in _AUTH_PAGES | {"/api/media/status"} and method == "GET" and not media_owner(scope):
+            resp.headers.append(_new_media_cookie(scope))
         await resp.send(send)
 
     async def _websocket(self, scope: dict, receive: Callable, send: Callable) -> None:

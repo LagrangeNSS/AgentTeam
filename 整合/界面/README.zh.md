@@ -12,6 +12,8 @@ DS Bot 是一个基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepsee
 
 从仓库根目录运行 `python 整合/启动.py` 即可在浏览器打开工作台。首次运行会准备 Python 环境。有 `app/ui/dist/` 时加载完整 React 页面，否则使用仓库自带的轻量界面。MCP、知识库和插件操作都由当前 AgentTeam 内核处理。
 
+侧栏的「图片与视频」可通过火山方舟生成图片和视频。配置模型与服务端 API Key 后，也可从主管私聊提交提示词并查询视频进度。[火山方舟配置与用法](../内核/使用说明.md#用火山方舟生成图片和视频)
+
 两个界面共用 DS Bot v0.4.6 的源码，固定提交为 `5af851bb634f97f6db3c12bc08d0bd68204ec292`。装好 Git 和 Node 24 后，在当前目录运行以下命令。第一条命令将源码取到 `ds-bot/`，已有的本地副本会保留。
 
 ```sh

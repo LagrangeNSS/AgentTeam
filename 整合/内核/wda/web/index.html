@@ -6094,6 +6094,7 @@ body{ background:#f5f7fa; color:#263445; }
   .frame[data-embedded] .conv-header { display: none; }
   .frame[data-embedded] > .centerCol { grid-column: 1 / -1; }
 </style>
+<link rel="stylesheet" href="/media-panel.css">
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute"><symbol id="at-desk-mark" viewBox="0 0 24 24"><path d="M4 17.5 12 5l8 12.5M7.5 12h9M10 19h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol></svg>
@@ -7907,6 +7908,7 @@ function renderAskCard(a) {
   const ICO = {
     chat:  '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 3.5h11v8h-6l-3 2.5v-2.5h-2z" stroke-linejoin="round"/></svg>',
     wechat:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 3.5h11v8h-6l-3 2.5v-2.5h-2z" stroke-linejoin="round"/><path d="M5.5 7h5M5.5 9h3" stroke-linecap="round"/></svg>',
+    media: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><circle cx="6" cy="6.5" r="1"/><path d="m3 12 3.5-3 2 1.5L11 7.8l3 3"/></svg>',
     skill: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M6 6h4v4H6z" stroke-linejoin="round"/></svg>',
     clock: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.8"/><path d="M8 4.6V8l2.4 1.4" stroke-linecap="round"/></svg>',
     lib:   '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.5 2.5h6l3 3v8h-9z" stroke-linejoin="round"/><path d="M9.5 2.5v3h3" stroke-linejoin="round"/></svg>',
@@ -8092,6 +8094,7 @@ function renderAskCard(a) {
       () => switchView('code'), false, 'code'));
 
     nav.appendChild(sbSection('能力'));
+    nav.appendChild(sbPanelRow('media', '图片与视频', null, () => switchView('media'), false, 'media'));
     nav.appendChild(sbPanelRow('plug', '插件',
       (st.plugins || {}).stats
         ? ((st.plugins.stats.on || 0) + '/' + (st.plugins.stats.total || 0)) : null,
@@ -8652,6 +8655,7 @@ function renderAskCard(a) {
     { id: 'employees', label: '数字员工', icon: 'profile' },
     { id: 'forum', label: '聊天室', icon: 'profile' },
     { id: 'tools', label: '工具', icon: 'tool' },
+    { id: 'media', label: '图片与视频', icon: 'media' },
     { id: 'mcp', label: '连接器', icon: 'plug' },
     { id: 'library', label: '资料库', icon: 'lib' },
     { id: 'workflows', label: '工作流', icon: 'flow' },
@@ -9464,6 +9468,10 @@ function renderAskCard(a) {
   function switchView(v) {
     if (!VIEWS.some(x => x.id === v)) v = 'chat';
     const previous = currentView();
+    if (previous === 'media' && closeMediaPanel) {
+      closeMediaPanel();
+      closeMediaPanel = null;
+    }
     window.__view = v;
     if (v !== 'chat') { window.__skFinder = false; window.__skMarket = false; }
 
@@ -9683,6 +9691,7 @@ function renderAskCard(a) {
   /* 非聊天视图统一渲染到主区：左导航 + 右内容（LobeChat 式） */
   let __pageRenderQueue = Promise.resolve();
   let __pageRenderGeneration = 0;
+  let closeMediaPanel = null;
 
   async function renderPageView(v) {
     const page = $('v-page');
@@ -9694,6 +9703,17 @@ function renderAskCard(a) {
     const title = (VIEWS.find(x => x.id === v) || {}).label || '页面';
     const lead = PAGE_LEAD[v] || '';
     if (v === 'employees') { renderEmployeesView(); return; }
+    if (v === 'media') {
+      page.innerHTML = '<div class="mk-hero"><h1>图片与视频</h1></div><div class="media-panel"></div>';
+      const host = page.querySelector('.media-panel');
+      try {
+        const { mountMediaPanel } = await import('/media-panel.js');
+        if (host.isConnected && currentView() === 'media') closeMediaPanel = mountMediaPanel(host, api, UID);
+      } catch (error) {
+        host.textContent = '媒体页面加载失败：' + error.message;
+      }
+      return;
+    }
     if (v === 'forum') {
       page.innerHTML = '<div class="forum-page-host" id="pv-body"></div>';
       const forumPage = $('pv-body');

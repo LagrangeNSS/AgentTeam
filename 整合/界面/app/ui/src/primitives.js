@@ -14,6 +14,7 @@ import { VFile } from 'vfile'
 import { splitMarkdownBlocks } from '../../../ds-bot/src/client/markdown-blocks.js'
 import { MENTION_ORIGIN } from '../../../ds-bot/src/client/text.js'
 import { ArchiveIcon, DownloadIcon, GearIcon, PersonIcon, SlidersIcon, SpinnerIcon, StackIcon } from '../../../ds-bot/src/client/icons.js'
+import { nativeKernel } from './api.js'
 import { renderHighlightedBlock, useHighlightedCode } from './code-highlight.js'
 import { FileRefChip, isInlineCodeFilePath, matchFileMention, parseLocalFileHref, remarkFileReferences } from './file-references.js'
 import { fileSizeText } from './image-cache.js'
@@ -462,7 +463,8 @@ const elements = ({ labels, onOpenFile, onRevealFolder, fileMentions }) => ({
       return h(InLinkContext.Provider, { value: true }, h('a', props, children))
     }
     if (typeof onOpenFile === 'function' || typeof onRevealFolder === 'function') {
-      const local = parseLocalFileHref(props.href)
+      const mediaResult = props.href?.startsWith('/api/media/result?') && nativeKernel()
+      const local = mediaResult ? null : parseLocalFileHref(props.href)
       if (local) {
         const label = plainChildrenText(children).trim()
         return h(FileRefChip, {
